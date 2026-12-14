@@ -1,0 +1,90 @@
+# Guion de ejemplo: la toma "avion de papel" en 4:5 (mismo guion que avion_papel.yaml, solo cambia
+# `formato`). GoPro Fusion, par GPFR#### / GPBK####. Los frames son los del video 360 ORIGINAL:
+# 270 = empieza el video final, 392 = ultimo frame.
+#
+# Poner las rutas reales de los dos clips en `entrada` y la carpeta de frames en `salida`.
+#
+# Lectura de la toma: el sujeto esta sentado y lanza el avion hacia el 329; el avion sube
+# (330-337) y cruza el cenit sobre la camara (338-343), donde el encuadre pasa del hemisferio
+# frontal al trasero SIN corte porque se renderiza desde la esfera cosida. Despues cae y el
+# encuadre lo acompana hasta el piso (344-392), donde impacta y queda quieto.
+#
+# Las direcciones de la trayectoria del avion (az, el) salen de track.py; el encuadre va unos
+# grados por detras/debajo para que el avion entre por el borde y no quede clavado en el centro.
+
+entrada:
+  frontal: /ruta/al/GPFR####.MP4      # <- reemplazar por el clip real (lente frontal)
+  trasera: /ruta/al/GPBK####.MP4      # <- y el de la lente trasera (mismo numero de clip)
+
+ventana: [270, 392]
+
+salida:
+  carpeta: out/avion_4x5
+  formato: "4:5"          # cambiar a 9:16 (o 4:5, 1:1) entrega el MISMO guion en vertical
+  fov_eje: largo         # el fov de la camara es del lado mayor del cuadro: en 16:9 = horizontal
+  fps_efectivo: 12       # 5-15 fps: cada frame fuente se mantiene (fps_salida/12) frames
+  filmsim: filmsim       # receta cuban SIN grano (produccion). Con grano: filmsim-grano
+
+# Correcciones de montaje de la trasera respecto de la frontal (encontradas con
+# tools/alinear_costura.py): sin esto las lineas rectas se quiebran en la costura.
+# El desfase es RADIAL, no un giro ni un desplazamiento del centro.
+lente:
+  trasera:
+    # Valores medidos para este montaje (GoPro Fusion), revisando la costura completa a 1:1.
+    # Lo que manda es `esc`: el desfase es radial, no de rotacion.
+    giro: 1.32           # rotacion sobre su propio eje, grados (ANGZ del propio archivo: 1.32)
+    esc: 0.94            # escala radial (radio/fov mal calibrado) -- EL parametro que cierra la costura
+    dx: 0                # desplazamiento del centro, px de la imagen de la lente
+    dy: 6
+    # (antes: giro 1.3, esc 1.011, dx -40, dy 55.5 -- eso desplazaba el centro decenas de px para
+    #  compensar un error que era de radio, y las lineas se quebraban igual)
+
+# Fundido de la costura: con la trasera YA alineada, una banda ancha no duplica las lineas y
+# suaviza el escalon de tono entre las dos lentes. Con banda de 2 grados el escalon se veia.
+costura:
+  banda: [83, 97]        # grados desde el eje frontal (centro 90, ancho 14)
+  forma: suave
+  suavizado: 0.21        # limpia el ruido SOLO dentro del fundido
+  nivel: 0.13            # DELTA de ganancia (k) de la trasera, NO el multiplicador
+  # OJO con las unidades de `nivel`: es el DELTA de ganancia (k), NO el multiplicador. La trasera se
+  # multiplica por 1 + k*[s(65,90,θr) + s(90,96,θr)], asi que 0.13 = +13% en la costura. El valor
+  # anterior era 1.08 y se leia como k=1.08: la trasera salia hasta x2.08 en el borde y la banda de
+  # costura quedaba +55% mas brillante que su entorno (medido): eso era una linea visible.
+
+camara:                  # (frame, azimut, elevacion, fov horizontal)
+  # --- presentacion del sujeto, push-in lento
+  - [270, 14, 16, 100]
+  - [290, 15, 17, 97]
+  - [306, 15, 18, 93]
+  - [318, 15, 20, 89]
+  # --- lanza y la camara sube: la rampa de velocidad es gradual (nada de arranques)
+  - [324, 13, 24, 85]
+  - [328, 10, 31, 79]
+  - [331, 8, 40, 74]
+  - [334, 6, 50, 68]
+  - [336, 3, 58, 64]
+  # --- el avion cruza el cenit: el azimut del objeto es singular aca, el encuadre panea suave
+  #     y deja que el avion cruce el cuadro en vez de perseguirlo
+  - [338, -12, 64, 62]
+  - [340, -38, 68, 60]
+  - [342, -64, 68, 59]
+  - [344, -86, 66, 58]
+  - [346, -102, 62, 58]
+  # --- caida: el encuadre sigue al avion y se inclina a la derecha hasta el piso
+  - [349, -112, 54, 58]
+  - [352, -115, 48, 57]
+  - [355, -114, 42, 56]
+  - [358, -112, 36, 55]
+  - [361, -110, 28, 54]
+  - [364, -110, 22, 53]
+  - [367, -108, 15, 52]
+  - [370, -106, 7, 51]
+  - [373, -104, -4, 51]
+  - [376, -103, -12, 50]
+  - [379, -101, -19, 50]
+  # --- impacto en el piso y quieto
+  - [384, -100, -22, 49]
+  - [392, -100, -22, 48]
+
+suavizado: 1.6           # sigma del suavizado temporal de az/el/fov (frames)
+roll: 0

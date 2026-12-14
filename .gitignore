@@ -1,0 +1,27 @@
+# entorno y dependencias (se recrean: ./setup_venv.sh  /  npm i en remotion/)
+.venv/
+remotion/node_modules/
+
+# frames y videos renderizados (material propio; los genera render.py + remotion/render.sh)
+out/
+remotion/out/
+remotion/public/toma/
+
+# pagina de alineacion autogenerada: lleva frames del video embebidos en base64
+tools/alinear_costura.html
+
+# salidas de diagnostico
+out/_diag/
+_diag/
+
+# sistema
+.DS_Store
+__pycache__/
+*.pyc
+
+# copias y ediciones locales
+# guiones/local/ = guiones de trabajo con las rutas reales de tus clips (no se publican)
+guiones/local/
+*.bak
+*.orig
+*.rej
