@@ -454,7 +454,10 @@ sube el clip al CDN de fal, encola el upscale, baja el resultado y deja stills 1
 
 Notas, numeros y decisiones de la edicion del video de kyudo (fragmento del clip 0004, Fusion en
 5.2K). Los guiones y render de la toma viven en `guiones/local/kyudo_0004*.{yaml,py}` y las notas de
-cada entrega en `out/kyudo_0004*/NOTAS.md` (no versionados). Nada de esto es parte del toolkit.
+cada entrega en `out/kyudo_0004*/NOTAS.md` (estas notas no se versionan). En esta rama estan
+versionados los de la entrega **kyudo_0004f** (objetivos con puntos verdes):
+`guiones/local/kyudo_0004f.{yaml,py}`, `detect_hits.py`, `scan_blocks.py`, `scan_targets.py`.
+Nada de esto es parte del toolkit.
 
 ### Material original (disco KINGSTON)
 
@@ -493,3 +496,30 @@ cada entrega en `out/kyudo_0004*/NOTAS.md` (no versionados). Nada de esto es par
   `phaseCorrelate` 0.05/0.11 px de desplazamiento, medias de color 111.7 vs 112.7, HF x1.25.
 - Entrega `kyudo_0004e` ("vista roja"): una sola toma fija de la trasera (ventana equirect
   az 111.6..250.0, el -19.8..58.0), 1920x1080, 30000/1001 fps, audio original.
+
+### Entrega kyudo_0004f: objetivos con puntos verdes donde llegan las flechas
+
+- Guion del visor: camara FIJA en los objetivos, az 2.11, el 2.0, fov_h 54.3, roll 0; 16:9; filmsim
+  cuban sin grano. De la ventana del guion ([0,29]) se paso a TODO el clip (f 0..5484) y la
+  cadencia a 30000/1001 (el guion traia fps_efectivo 12). Audio del clip trasero.
+- La vista cae entera dentro del circulo de la lente frontal (r/R max 0.35) -> sin costura: un
+  solo remap (ss=2) de la lente frontal. Comprobar `r.max() < 0.95 R` de `L.maps`.
+- **Deteccion de los impactos** (`detect_hits.py`, `scan_blocks.py`, `scan_targets.py`): escena
+  estatica -> flecha clavada = cambio local PERSISTENTE. `detect_hits.py` compara cada frame con
+  la media de los 12 frames de hace 14..3, acepta un blob si 12 frames despues sigue distinto
+  (flecha en vuelo = 1-2 frames, se descarta sola) y marca como primer frame el primero del blob.
+  Con `--thr 8 --area 60` salen 4 de las 5 flechas: bajar a `--thr 5 --area 30` para los puntos
+  oscuros sutiles. Confirmar siempre a ojo (recortes 2-3x de f-3..f+3). Tras una flecha aceptada
+  NO suprimir un radio grande (cayeron 2 a 20 px en el mismo blanco); 24 px durante 60 frames.
+- **Impactos** (x,y en la vista 1920x1080): f 1143 (1669,426) blanco 4; f 1250 (205,479) blanco 1;
+  f 1986 (675,441) blanco 2; f 2830 (1180,445) blanco 3; f 3503 (1680,443) blanco 4. Descarte:
+  f 4941, cambio a ras del piso junto al soporte. Marcador: circulo verde radio 11, **solo
+  contorno** (grosor 2), dibujado DESPUES del grado, desde el frame de llegada hasta el final.
+- **Decode**: `-hwaccel videotoolbox` en la pasada secuencial (0.013 s/frame a 5.2K contra 0.24 en
+  software). Para seek: `-ss (f-0.5)/fps` (el -ss exacto entrega el primer frame con pts > t).
+- **Grado rapido**: `apply_recipe` gasta 0.51 s/frame en `np.interp` sobre 6 M de puntos; se
+  reemplaza por LUTs uint8 de 256 por canal (`_tabla_grado` y `_tabla_receta` + `cv2.LUT`) y el
+  resto en arrays: 0.9 -> 0.08 s/frame; contra `F.grade`: media 1.6, max 7 niveles. La tabla de
+  warm+curva indexa el valor YA graduado (0..255), no el mapeo entrada->salida.
+- Salida: pipe de RGB24 a ffmpeg (x264 crf 15 bt709 + AAC del trasero), ~0.3 s/frame -> 5485 frames
+  en ~25 min, 432 MB. Entrega en `out/kyudo_0004f/kyudo_0004f_16x9_objetivos_filmsim_cuban_singrano_1920x1080_30fps.mp4`.

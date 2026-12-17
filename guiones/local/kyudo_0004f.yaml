@@ -1,0 +1,34 @@
+# Toma kyudo_0004f — "objetivos con puntos verdes" (en base al guion del visor).
+# Render: guiones/local/kyudo_0004f_render.py (camara FIJA -> mapas precalculados, una sola lente:
+# la vista cae entera dentro del circulo de la lente frontal, r/R max 0.35).
+#
+# Del guion del visor se respetan camara, lente, formato y filmsim. Se cambia:
+#   - ventana: [0, 5484] (el guion traia [0, 29], que no incluye ningun impacto)
+#   - cadencia: 30000/1001 fps (tiempo real). El guion traia fps_efectivo 12 (camara lenta).
+# Los lentes y la costura NO intervienen (vista dentro de una sola lente).
+#
+# Flechas que llegan a los blancos (deteccion automatica + confirmacion a ojo; frames del clip):
+#   f 1143  blanco 4  punto en (1669, 426)   [coords de la vista 1920x1080]
+#   f 1250  blanco 1  punto en (205, 479)
+#   f 1986  blanco 2  punto en (675, 441)
+#   f 2830  blanco 3  punto en (1180, 445)
+#   f 3503  blanco 4  punto en (1680, 443)
+# Desde el frame de llegada el punto verde se mantiene hasta el final.
+
+entrada:
+  frontal: /Users/ribanez/Movies/360-clips/video_0004/GPFR0004_0257-0600.MP4
+  trasera: /Users/ribanez/Movies/360-clips/video_0004/GPBK0004_0257-0600.MP4
+
+ventana: [0, 5484]
+
+salida:
+  carpeta: out/kyudo_0004f
+  formato: "16:9"
+  fov_eje: h
+  fps: 30000/1001
+  filmsim: filmsim
+
+camara:
+  - [0, 2.11, 2.0, 54.3]
+suavizado: 0
+roll: 0
