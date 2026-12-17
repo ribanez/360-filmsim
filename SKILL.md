@@ -449,3 +449,47 @@ sube el clip al CDN de fal, encola el upscale, baja el resultado y deja stills 1
   serie (si se lanzan juntos, uno le pisa los frames al otro).
 - Export Remotion 60 fps + 12 fps + conversion bt709: ~3-4 min por variante.
 - Disco: cada frame jpg 1080p ~0.4 MB; el video con grano ~40 MB, sin grano ~15 MB.
+
+## Aplicacion: toma kyudo_0004 (solo rama kyudo-edit)
+
+Notas, numeros y decisiones de la edicion del video de kyudo (fragmento del clip 0004, Fusion en
+5.2K). Los guiones y render de la toma viven en `guiones/local/kyudo_0004*.{yaml,py}` y las notas de
+cada entrega en `out/kyudo_0004*/NOTAS.md` (no versionados). Nada de esto es parte del toolkit.
+
+### Material original (disco KINGSTON)
+
+- Las tomas viven en `/Volumes/KINGSTON/DCIM/100GFRNT` (frontal) y `100GBACK` (trasera).
+- Fragmentos cortados en `~/Movies/360-clips/video_<clip>/<ORIGINAL>_<mmss>-<mmss>.MP4` + `README.md`.
+- El disco interno de la Mac anda en ~6-9 GB libres: comprobar `df` antes de copiar (6 clips ~5.7 GiB).
+
+### 5.2K, calibracion de esta camara y audio
+
+- Ajuste de la trasera en 5.2K por keypoints SIFT en la banda de solape: **giro 1.179, esc 0.952,
+  dx -12.0, dy 7.76** (rms 13 px). Los del 1568 (1.32/0.94/0/6) eran casi iguales: se pueden
+  trasladar tal cual y afinar despues. Van en `lente.trasera` de `guiones/local/kyudo_0004c.yaml`.
+- El PCM decodificado del fragmento da 183.000 s ya sin preroll (el AAC solo existe en el clip
+  trasero; el del frontal es silencio). Sin `-an` el recorte de frames cruzado de un clip a otro
+  duraba 183 s; con `-shortest` el mux final recorto el video de 2752 a 2728 frames (escribir 2752
+  frames y punto).
+
+### Secuencia (v3/v5, 3000 frames)
+
+- Vista trasera: az 181.2, el 12.3, fov 99.5 (encuadre corrido ~"mas lejos, 50 cm mas arriba y
+  30 cm a la derecha" respecto de az 180, el 9, fov 96). Camara frontal: az 0, el 5.
+- Tiny planet: base de la camara trasera (az 180, el 9) rotada **-99 grados sobre X** da el nadir
+  con `U=-Z` (objetivos abajo, arqueros arriba). Psi 180 en la base (R,U) deja `U=+Z` y desde ahi
+  **-95 grados sobre X** lleva exacto a la camara frontal, con X fija como derecha: encadena
+  zoom-out+giro, hold del planeta y pitch-up a los objetivos sin cortes ni roll.
+- Escala: `f=170 px/rad` (r90 = 340 px); f=150 (300) queda chico con mucho techo, 190 (380) ok,
+  **230 (460) corta a los arqueros** en los bordes. En v3/v4d se uso f=150 con el centro bajado
+  110 px (sesgo a la trasera).
+- Zoom a los blancos: ventana equirect que baja a w=60, az 0, el 5 (los 4-5 mato + las planchas
+  rosas caben con margen; a 44-50 se cortan). La ventana se encuadra con los parametros de la
+  lente frontal escalados o, si viene del crop upscaleado, con `cx'=(cx-x0)*2, R'=R*2`.
+- Upscale barato por fal.ai: solo hace falta la zona de los blancos -> recorte de la lente frontal
+  (crop multiplo de 16 en ambos lados, 1728x848 -> 2x = 3456x1696 sin redondeos del modelo) y
+  `tools/fal_upscale.py` sobre ese clip: 47 frames a 2x = 5.86 MP/frame = **$0.28** contra ~$1.3 del
+  frame completo. SeedVR2 devolvio el clip a 30 fps (`r_frame_rate=30/1`): se leen por indice;
+  `phaseCorrelate` 0.05/0.11 px de desplazamiento, medias de color 111.7 vs 112.7, HF x1.25.
+- Entrega `kyudo_0004e` ("vista roja"): una sola toma fija de la trasera (ventana equirect
+  az 111.6..250.0, el -19.8..58.0), 1920x1080, 30000/1001 fps, audio original.

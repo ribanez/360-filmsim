@@ -322,3 +322,9 @@ editar cuando el flujo cambie; el README es la referencia para una persona.
 | `out/`, `remotion/out/`, `remotion/public/toma/` | frames y videos renderizados | `render.py` + `remotion/render.sh` |
 | `tools/alinear_costura.html` | página de alineación con los frames embebidos | `$PY tools/alinear_costura.py` |
 | `out/_diag/`, `*.png` | salidas de diagnóstico | se regeneran |
+
+## Rama `kyudo-edit`
+
+La edición concreta del video de kyudo (calibración de esa toma en 5.2K, secuencia de cámaras, zoom
+a los blancos, upscale del recorte) vive en la rama `kyudo-edit`, como sección final de `SKILL.md`.
+`main` es el toolkit general y no lleva datos de una toma concreta.
