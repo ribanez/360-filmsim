@@ -24,6 +24,8 @@ filmsim**.
 ├── tools/ajusta_campo.py      separa el desfase de la costura en radial y tangencial
 ├── tools/costura_vista.py   antes/despues de la costura de un frame (banda oscura de la lente cortada)
 ├── tools/contact_sheet.sh   hoja de contacto densa para mirar el material
+├── tools/fal_upscale.py     upscaling por API (fal.ai / SeedVR2) + stills comparativos 1:1
+├── tools/upscale_compara.py pares 1:1 y video lado a lado de un original contra su upscale
 ├── remotion/          montaje y export (16:9, cámara lenta, fades, bt709)
 └── setup_venv.sh      crea .venv con opencv + numpy + pyyaml
 ```
@@ -246,6 +248,42 @@ dónde está el sujeto, `track.py` da (az, el) por frame y eso se pega en `camar
 
 El detalle técnico largo de cada uno de estos puntos está en `SKILL.md` (el mismo documento, en
 formato de skill).
+
+## Upscaling por API (fal.ai / SeedVR2)
+
+Las lentes de la Fusion graban 1568x1504 por ojo, así que el recorte 4:5 a 1080x1350 ya está cerca de
+1:1 con el material: el detalle que falta no se recupera con un escalado clásico. SeedVR2 es un
+modelo de restauración (quita ruido y compresión y reconstruye detalle, con consistencia temporal),
+y se usa por API desde `tools/fal_upscale.py`.
+
+```bash
+$PY tools/fal_upscale.py out/clip_4x5_12fps_bt709.mp4 --dry          # que haria y cuanto cuesta
+$PY tools/fal_upscale.py out/clip_4x5_12fps_bt709.mp4 \
+    --desde 0 --durando 3 --compare 0 18 30                          # prueba barata (~0.20 USD)
+$PY tools/fal_upscale.py out/clip_4x5_12fps_bt709.mp4 --compare 0 60 120   # el clip completo
+```
+
+- Clave: `FAL_KEY` en el entorno, o el texto de la clave en `~/.fal_key` (`chmod 600`). El script
+  nunca imprime la clave.
+- Entorno: `pip install -r requirements-upscale.txt` dentro de `.venv`.
+- `--target 2160p` (lado corto) o `--factor 2`; `--model seedvr|topaz|bytedance` para comparar
+  proveedores en el mismo endpoint.
+- Coste (SeedVR2): **$0.001 por megapixel de SALIDA** (`ancho x alto x frames`). Medido: 3 s a 2x =
+  210 MP = **$0.21** y 99 s de cómputo; el clip completo (10,25 s, 123 frames) a 2x = **$0.72** y
+  349 s, y deja 30,7 MB (2,56x el original). La variante de 60 fps del mismo clip cuesta 5x ($3.6),
+  así que el upscale va sobre el 12 fps. El script estima antes de llamar y aborta si supera
+  `--max-cost` (1.5 USD por defecto).
+- **La salida no trae las etiquetas de color del proyecto** (`color_space/transfer/primaries` =
+  unknown). Se arregla **sin recodificar**:
+  `ffmpeg -i up.mp4 -c copy -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv
+  up_bt709.mp4` (al recodificar con x264 en ffmpeg 9 esos flags solos se pierden; con `-c copy` sí
+  quedan escritos). Comprobar con `ffprobe ... | grep color_`.
+- Redondea la salida a múltiplo de 16: 1080x1350 a 2x sale **2160x2704**, no 2700 (0,15% de aspecto).
+  Si la entrega tiene que medir exacto, hay que reescalar (y eso ya implica recodificar).
+- La comparación va **a 1:1 y contra un Lanczos del original**: `tools/upscale_compara.py
+  <original> <upscaleado> --frames 0 20 50 --video` deja los pares 1:1 (centro y zona lisa) y el video
+  lado a lado. Sin eso "se ve mejor" es solo el tamaño.
+- `out/upscale/` está dentro de `out/` (ignorado por git): no se versiona el material subido.
 
 ## Rutas de los clips
 

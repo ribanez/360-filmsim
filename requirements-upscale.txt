@@ -1,0 +1,2 @@
+# Solo para el upscaling por API (tools/fal_upscale.py). El resto del toolkit no lo necesita.
+fal-client

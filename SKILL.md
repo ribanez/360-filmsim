@@ -93,6 +93,117 @@ ancho/alto de los props).
 - Nombrar la entrega con el formato y el tamano: `<proyecto>_<formato>_filmsim_cuban_singrano_
   <ancho>x<alto>_{60fps,12fps}.mp4` (p.ej. `avion_papel_4x5_filmsim_cuban_singrano_1080x1350_60fps.mp4`).
 
+## Cortar fragmentos del material original (stream copy)
+
+Las tomas de la Fusion se nombran por el numero de clip (`10004` = `GF010004`/`GB010004`, `0004` =
+`GPFR0004`/`GPBK0004`, `20003` = `GF020003`/`GB020003`). Copiar el fragmento con stream copy:
+
+```bash
+ffmpeg -ss <inicio_s> -i ORIGEN.MP4 -t <dur_s> -map 0:v:0 -map 0:a:0 -c copy -write_tmcd 0 DEST.MP4
+```
+
+- `-map 0` completo **falla** (`Could not find tag for codec none`): mapear solo `0:v:0` y `0:a:0`.
+- `-write_tmcd 0` evita la pista de timecode (1 frame con duracion absurda que infla el duration).
+- `-ss` antes de `-i` da **inicio exacto al frame** incluso con `-c copy` (ffmpeg lo recorta con la
+  edit list; el primer packet queda con pts negativo). Verificar con md5 de frames gray, no de
+  framemd5 (que mezcla orden de decode y pre-roll).
+- El fragmento **pierde la caja `fdsc`** (calibracion GPMF): guardar al lado la salida de
+  `tools/lee_metadata.py` del original; no hace falta recodificar.
+- El WAV de 4 canales (~6 Mbps) no lo usa el pipeline: el MP4 ya trae AAC estereo. Comprobar `df`
+  antes de copiar (6 clips de 250 s ~5.7 GiB) y no llenar el disco.
+
+## Modo 5.2K (2704x2624) y el truco de «esfera completa»
+
+- Las lentes en modo 5.2K (2704x2624, 30000/1001 fps) son la calibracion de 1568x1504 **escalada por
+  k = 2704/1568 = 1.7245** (cx, cy, R; F sigue 190) + las correcciones de la trasera. En una Fusion
+  en 5.2K el ajuste de la trasera por keypoints SIFT en la banda de solape (minimos cuadrados sobre
+  el error de reproyeccion) da **giro 1.179, esc 0.952, dx -12.0, dy 7.76** (rms 13 px): buen punto
+  de partida por toma; los del 1568 (1.32/0.94/0/6) tambien sirven y se afinan despues.
+- **Ojo con la pluma de `L.render`**: `feather=(750,795)` esta en px del 1568. Para el 2704 hay que
+  pasar `feather=(0.958*R, 1.016*R)` o recorta los bordes del encuadre (parece un viñeteo).
+- **`ffmpeg -ss` con `select=between` no sirve para lecturas aleatorias**: `L.read_frames` decodifica
+  desde el frame 0 (lento en 5.2K). Para previews usar un lector con `-ss <frame/fps>` (seek rapido).
+  El audio **solo esta en el clip trasero** (GB…): el AAC del frontal es silencio (md5 igual, rms 0).
+- **Vista de la esfera completa (360)**: el pinhole no puede pasar de ~180; para el zoom-out a «toda
+  la esfera» se renderiza una **ventana equirect** (az_c, el_c, ancho w; alto = w*9/16; con w>=320
+  el alto se topa a 180 y quedan bandas negras). Construir `d = (cos lat sin lon, sin lat, cos lat
+  cos lon)` y usar `lens._mapa_lente` para las dos lentes + `L.render_stitch` con el mismo `band`/
+  `gain` (el mapa se pasa como `(mx_f,my_f,mx_r,my_r,w_f,th_r)`).
+- **El pinhole y el equirect no empalman por si solos**: la identidad de escala en el centro es
+  `w_equirect = W / z` con `z = (W/2)/tan(fov/2)*pi/180` px/grado; a fov 96 el equirect equivalente
+  es 127° (no 96: el pinhole amplia 30% el centro). Para un zoom-out continuo: mantener z
+  (96°→144.6° en pinhole = 127°→360° en equirect) y **disolver** entre las dos imagenes durante
+  los primeros frames; al final queda la esfera 360x180 centrada en az 0. Un corte de proyeccion
+  a pelo se ve como un salto de escala.
+- **Upscale barato por fal.ai con crop**: si el zoom final solo muestra una zona del encuadre, se
+  **recorta** el clip antes de subir (crop multiplo de 16 en ambos lados, para que el modelo no
+  redondee la salida) y se llama a `tools/fal_upscale.py` sobre ese recorte; el coste escala con el
+  area, asi que sube una fraccion de lo que costaria el frame completo. Verificar el resultado con
+  `phaseCorrelate` (desplazamiento subpixel) y medias de color; el detalle de alta frecuencia se
+  juzga a 1:1.
+- **Audio del fragmento y `-shortest`**: el AAC solo existe en el clip trasero (el del frontal es
+  silencio) y un fragmento de stream-copy puede arrastrar preroll: `ffmpeg -ss` sobre el audio
+  arranca ~0.8 s tarde y dura ~0.8 s de menos. Cortar por indice de muestra del PCM decodificado
+  completo (`ffmpeg -i clip -vn -f s16le` da el PCM ya sin preroll: `B[round(f0/fps*48000) : ...]`).
+  Y **no usar `-shortest`** en el mux final: si el audio queda corto recorta el video (faltan
+  frames) sin avisar; escribir el numero de frames exacto y punto.
+- **Recorte exacto de frames de un clip a otro**: `ffmpeg -i IN -vf "select='between(n,A,B)',crop=...,
+  setpts=N/30.03/TB" -r 30000/1001 -fps_mode cfr -an ...` — **sin `-an` se cuela el audio entero del
+  clip y la duracion del recorte sale la del clip completo** (el modelo estima por frames, pero el
+  archivo subido queda raro). Con `select` los PTS conservan el origen; `setpts=N/...` los
+  renumeriza desde 0.
+
+## Tiny planet (estereografico) dentro del pipeline
+
+- **Formulas**: con `f` = px/rad en el centro, `rho = r_px/f`; estereografico `theta = 2*atan(rho/2)`,
+  pinhole `theta = atan(rho)` (con `f = (W/2)/tan(fov/2)`). La direccion es
+  `d = cos(theta)*C + sin(theta)/rho * (x*R + y*U)` con `(R, U, C)` ortonormal (derecha, arriba, centro)
+  y la misma escala central px/grado = `f*pi/180` en los dos (por eso el pinhole y el esferico empalman
+  con solo igualar `f` y disolver unos frames). Los mapas salen con `lens._mapa_lente(d, lente, flip)`
+  + `render_stitch`, igual que en cualquier otra vista.
+- **Basis y giros**: el nadir es `C=(0,-1,0)`. La base `(R, U, C)` se arma con la camara apuntando al
+  nadir y una `X` fija como vector derecha: girar sobre X hasta poner `C` en el nadir centra el
+  planeta; rotar en el plano (psi en la base R,U) 180 grados invierte arriba/abajo, y un giro
+  posterior sobre X (pitch) lleva a la camara opuesta con la misma `X` como derecha en todo el
+  recorrido, asi que se encadenan zoom-out+giro, hold del planeta y pitch-up sin cortes ni roll.
+  Los angulos exactos salen de la calibracion de la camara y la direccion del sujeto (van en el guion
+  de la toma, no en la herramienta).
+- **Escala del planeta**: `f=170 px/rad` (r90 = 2f = 340 px, el piso ocupa ~63% de la altura). Probado:
+  f=150 (300) queda chico con mucho techo, 190 (380) ok, **230 (460) corta el sujeto** en los bordes.
+  En 16:9 el estereografico no muestra un casquete alrededor del cenit (esquina = 146 grados desde el nadir
+  con f=170): para verlo TODO habria que usar equidistante azimutal (theta lineal), pero pierde el look
+  de tiny planet.
+- **Pitfall**: la `f` del pinhole es `z*180/pi` (px/rad), no `(W/2)*pi/180/z`; con esta ultima da un
+  estallido radial (f ~ 1.1 px) que parece del renderer.
+- **Coste**: calcular los rayos y los mapas a 1x y dejar que `render_stitch(ss=2)`/`L.render(ss=2)` haga
+  el supersample: calcularlos directamente a 3840x2160 es 3-4x mas lento (3-10 s/frame vs 1.2-2.8 s).
+  Cachear los mapas cuando la camara no se mueve (holds de camara fija).
+
+## Render largo: que sea reanudable
+
+Un render de 100 s (3000 frames) se corta si el gateway o la sesion se reinicia, y un mp4 a medio
+hacer no sirve (sin moov con `+faststart` no se puede leer). Patron que funciona: `--jpeg` que escribe
+`frames/f%05d.jpg` uno por uno (escritura atomica `.tmp.jpg` + rename, saltando los que ya existen) y
+reanuda desde el primer frame que falta. Para no decodificar desde el frame 0 al reanudar, el lector
+con seek rapido `ffmpeg -ss (k0-0.5)/fps -i clip -frames:v N -f rawvideo rgb24` da EXACTAMENTE los
+mismos pixeles que `select=between(n,k0,k1)` (verificado diff 0 en k=140 y k=1500). Despues se monta
+con `-framerate 30000/1001 -i frames/f%05d.jpg` y `scale=in_color_matrix=bt601:in_range=pc:
+out_color_matrix=bt709:out_range=tv` (el JPEG de cv2 es JFIF 601 full range): quedan ~2 niveles de
+diferencia de media contra el render directo, aceptable. Un reanudable '.'tmp' con extension .tmp no
+lo abre `cv2.imwrite` ('could not find a writer'): terminar en `.tmp.jpg`.
+
+## Camara fija: precalcular TODO una vez por render
+
+Con camara fija (tiny planet, hold, pinhole fijo) el render generico de esfera recalcula por frame lo
+que no cambia y sale ~1.7 s/frame: rayos (np.interp LUT ~1.0 s), resize x2 de los 6 mapas y la mezcla
+en float32 (clip+astype 0.2 s, multiply 0.1 s, add 0.1 s). Precalcular una vez mapas 2x, validez,
+pesos F=waf/tot y R=war*rear_gain/tot en punto fijo 10 bits (uint16, 3 canales) y por frame dejar solo
+remap cubico x2 (lente front + rear) + multiply/add en uint16 (dtype=CV_16U, scale=1/1024) +
+np.minimum(o,255).astype(uint8) + resize INTER_AREA + jpeg: 0.32-0.37 s/frame (~5x) y verificado
+contra el camino de referencia (0.18 niveles de media; comparar SIEMPRE con el mismo cuadro de origen,
+con frames distintos da 1.3 falsos). `R` puede pasar de 1 (lleva la ganancia de la trasera) por eso
+uint16 y no uint8. Cachear tambien los rayos: en el modo planet no rehacer `rays()` por frame.
+
 ## El guion
 
 YAML con `entrada` (los dos MP4), `ventana` [frame_ini, frame_fin] del **video 360 original**,
@@ -290,6 +401,42 @@ unos grados del centro, no clavado**: el encuadre va por detras/debajo de la tra
   (quedan en `unknown` aunque el filtro si ponga `color_space=bt709`). Forzarlas por
   `-x264-params colorprim=bt709:transfer=bt709:colormatrix=bt709` (ya esta en `render.sh`) o el
   editor tendra que adivinar el color. Comprobar con `ffprobe ... | grep color_`.
+
+## Upscaling por API (fal.ai / SeedVR2)
+
+Cuando el material se queda corto de detalle (la Fusion graba 1568x1504 por ojo: el 4:5 de 1080x1350
+esta ya casi 1:1 con la fuente), se prueba restauracion, no interpolacion. `tools/fal_upscale.py`
+sube el clip al CDN de fal, encola el upscale, baja el resultado y deja stills 1:1; la clave va en
+`FAL_KEY` o en `~/.fal_key` (preset `API` de fal basta). Medido el 16/12/2026 sobre
+`avion_4x5_12fps_bt709.mp4` (1080x1350, 12 fps, 123 frames):
+
+- **Precio**: SeedVR2 (`fal-ai/seedvr/upscale/video`) cobra $0.001 por megapixel de SALIDA
+  (ancho x alto x frames), asi que depende del tamano final y de los frames: 3 s a 2x = 210 MP =
+  $0.21 y 99 s de computo; el clip completo a 2x (2160x2700) = $0.72. **La variante de 60 fps del
+  mismo clip cuesta 5x** ($3.6): el upscale va sobre el 12 fps. Alternativas mas baratas si el
+  presupuesto manda: ByteDance ($0.30, tope 4K) y Topaz por segundo ($0.82).
+- **Respeta el encuadre** (desplazamiento medido con `phaseCorrelate`: 0.13 px a 2x) pero **redondea
+  la salida a multiplo de 16**: 1080x1350 a 2x sale 2160x**2704**, no 2700 (0.15% de aspecto). Si la
+  entrega tiene que medir exacto, reescalar al final.
+- **Gana detalle real donde hay estructura** (pelo, montura de gafas, cuadros, bordes: textura de
+  alta frecuencia x1.8) y **anade micro-textura a las superficies lisas** (pared/yeso: 0.61 -> 1.15).
+  Eso NO es el `noise_scale`: con `noise_scale 0` sale casi igual (1.28 vs 1.15), es del modelo.
+  En un look filmsim sin grano hay que mirarlo: puede leerse como detalle o como suciedad.
+- **La salida sale SIN etiquetas de color** (`color_range/space/transfer/primaries` = unknown). Se
+  arregla **sin recodificar**: `ffmpeg -i up.mp4 -c copy -color_primaries bt709 -color_trc bt709
+  -colorspace bt709 -color_range tv up_bt709.mp4`. Ojo con el pitfall del export: al RECODIFICAR con
+  x264 en ffmpeg 9 esos flags solos se pierden, pero con `-c copy` si quedan escritos. Comprobar con
+  `ffprobe ... | grep color_`.
+- Clip completo medido: 123 frames a 2x = **349 s de computo, $0.72, 30.7 MB** (2.56x el peso del
+  original, 12 MB). El look cambia por zona: el techo en sombra del f90 sale mas limpio y con la
+  veta de la madera mas marcada, mientras que la pared lisa del arranque gana punteado fino. Se juzga
+  con el clip entero, no con un frame suelto.
+- **La comparacion se hace a 1:1 y contra un Lanczos del original**: sin eso "se ve mejor" es solo el
+  tamano. `tools/upscale_compara.py <original> <upscaleado> --frames ... --video` arma los pares 1:1
+  (centro y zona lisa) y el video lado a lado. Medir HF/parpadeo entre frames solo ayuda como apoyo;
+  con la camara moviendose la diferencia entre frames consecutivos mezcla movimiento y ruido.
+- Para recuperar detalle de verdad hay que upscalear **las lentes antes de coser** (1568x1504 ->
+  3136x3008): ~$1.51 por lente con solo la ventana de frames que se usa (~$3.02 las dos).
 
 ## Coste medido (M1)
 
